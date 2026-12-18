@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pulso</title></head>
+<body style="font:16px -apple-system,system-ui;padding:24px">Cargando tus datos…
+<script>
+{
+let s=location.pathname+location.search+location.hash;
+for(let i=0;i<3&&!/#VFC|#FCR|#SUENO/i.test(s);i++){try{s=decodeURIComponent(s)}catch(e){break}}
+const k=s.search(/#d=/i);
+if(k>=0){let d=s.slice(k+3);for(let i=0;i<2&&!/\n/.test(d)&&/%0A|%23/i.test(d);i++){try{d=decodeURIComponent(d)}catch(e){break}}
+ try{localStorage.setItem('pulso_v2_inbox',d)}catch(e){}}
+location.replace('/pulso-v2/');
+}
+</script></body></html>

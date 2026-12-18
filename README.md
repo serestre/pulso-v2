@@ -1,2 +1,2 @@
-# pulso-v2
-Pulso 2.0 — aplicación de seguimiento deportivo y recuperación.
+# Pulso
+App personal de salud (PWA). Solo código: los datos se guardan en el teléfono, nunca en este repositorio.
