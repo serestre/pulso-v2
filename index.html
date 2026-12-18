@@ -208,7 +208,7 @@ select{width:100%;background:var(--card);color:var(--ink);border:1px solid var(-
 <main><div id="demoState" hidden>Modo de ejemplo · mediciones de salud simuladas. Tus sesiones y tu ciclo registrados siguen siendo reales. <button id="exitDemo" class="btn alt" style="min-height:30px;margin-top:6px;padding:0 10px;font-size:13px">Volver a mis datos</button></div>
 
 <section class="view on" id="v-resumen">
- <div class="card empty" id="nodata"><div class="big" style="font-size:28px">Sin datos todavía</div><p class="mute">Corre tu Atajo «Mi salud» y luego toca ↻ arriba para pegar los datos. O mira un ejemplo.</p><div class="stack"><button class="btn" data-go="datos">Importar datos</button><button class="btn alt" id="demo">Ver ejemplo</button></div></div>
+ <div class="card empty" id="nodata"><div class="big" style="font-size:28px">Sin datos todavía</div><p class="mute">Ejecuta tu Atajo «Pulso» para importar tus datos automáticamente. También puedes pegarlos manualmente o ver un ejemplo.</p><p class="mute" id="importStatus" role="status"></p><div class="stack"><button class="btn" data-go="datos">Importar datos</button><button class="btn alt" id="demo">Ver ejemplo</button></div></div>
  <div id="dash" style="display:none">
   <div class="card hero tap" data-go="preparacion"><div class="ch">Preparación para entrenar ≈</div><div class="row"><div class="ring" id="rRd" style="--s:104px"><div><b id="tRd">–</b><span id="tRdL"></span></div></div><div class="kv" id="kRd"></div></div></div>
   <div class="card cycle-context tap" data-go="ciclo" id="dailyCycle" hidden><div class="ch">Contexto de tu ciclo</div><div id="cycleToday"></div><p class="mute" id="cycleTodayHint"></p></div>
@@ -421,6 +421,20 @@ function mergeBackup(current, incoming){
  for(const k of METRICS)result[k]={...(incoming[k]||{}),...(current?.[k]||{})};
  const intervals=new Map();for(const x of [...incoming.sleep,...(current?.sleep||[])])intervals.set(x[0]+':'+x[1],x);
  result.sleep=[...intervals.values()].sort((a,b)=>a[0]-b[0]);result.workouts=mergeWorkouts(current?.workouts,incoming.workouts);result.cycle=mergeCycleDays(current?.cycle,incoming.cycle);if(current?.possibleExampleData||incoming.possibleExampleData)result.possibleExampleData=true;return result;
+}
+function normalizeImport(input){
+ let t=String(input??'').trim().replace(/^\uFEFF/,'');
+ for(let i=0;i<4;i++){
+  const marker=t.match(/^(?:https?:\/\/[^#]*|[^#]*\/pulso-v2\/)?#d=/i);
+  if(marker)t=t.slice(marker[0].length);
+  else if(/^d=/i.test(t))t=t.slice(2);
+  if(/(?:^|[\r\n])\s*#(?:VFC|FCR|ENERGIA|PASOS|SPO2|RESP|SUENO)_[VDIFT]\b/i.test(t)&&/[\r\n]/.test(t)&&!/%0[AD]/i.test(t))break;
+  if(!/%[0-9a-f]{2}/i.test(t))break;
+  let next;
+  try{next=decodeURIComponent(t)}catch(e){next=t.replace(/(?:%[0-9a-f]{2})+/gi,m=>{try{return decodeURIComponent(m)}catch(e){return m}})}
+  if(next===t)break;t=next;
+ }
+ return t.replace(/\r\n?|\u2028|\u2029/g,'\n');
 }
 function meaningful(txt){
  if(typeof txt!=='string')return false;
@@ -757,15 +771,30 @@ $('trendMetric').addEventListener('change',()=>renderTrend(DB));
 $('exitDemo').addEventListener('click',()=>{DB=load();render(DB);go('resumen')});
 try{applyTheme(localStorage.getItem('pulso_v2_theme')||'auto')}catch(e){applyTheme('auto')}
 $('back').addEventListener('click',()=>history.length>1?history.back():go('resumen'));
-addEventListener('popstate',()=>go(location.hash.slice(1)||'resumen',false));
+addEventListener('popstate',handleLocation);
+addEventListener('hashchange',handleLocation);
 $('upd').addEventListener('click',()=>go('datos'));
 // ---------- data actions ----------
 let DB=load();
-function accept(txt){if(!meaningful(txt)){$('msg').textContent='No encontré mediciones válidas del Atajo en lo pegado.';return}
- const real=load();if(real&&!validBackup(real)){$('msg').textContent='El historial actual no es válido; no se ha sobrescrito.';return}
- const next=ingest(txt,real);
- if(!save(next)){$('msg').textContent='No se pudo guardar. Tu historial anterior se conserva. Exporta una copia antes de continuar.';return}
- DB=next;$('msg').textContent='Listo: datos guardados.';$('raw').value='';go('resumen')}
+function setImportStatus(message){$('msg').textContent=message;$('importStatus').textContent=message}
+function accept(txt){
+ const normalized=normalizeImport(txt);
+ if(!meaningful(normalized)){setImportStatus(normalized?'Llegó texto, pero no encontré mediciones válidas. Revisa las variables y las fechas del Atajo.':'El enlace llegó sin datos. Debe incluir la variable del texto de Salud después de #d=.');return false}
+ const real=load();if(real&&!validBackup(real)){setImportStatus('El historial actual no es válido; no se ha sobrescrito.');return false}
+ const next=ingest(normalized,real);
+ if(!save(next)){setImportStatus('No se pudo guardar. Tu historial anterior se conserva.');return false}
+ DB=next;setImportStatus('Listo: datos de Salud guardados.');$('raw').value='';go('resumen',false);return true}
+function handleLocation(){
+ const fragment=location.hash||'';
+ if(/^#d=|^#d%3d|^#%64%3d/i.test(fragment)){
+  // Clear the URL only after capturing the payload; never expose health data in diagnostics.
+  try{history.replaceState(null,'',location.pathname)}catch(e){}
+  const ok=accept(fragment);
+  if(!ok){$('raw').value=normalizeImport(fragment);go('datos',false)}
+  return;
+ }
+ go(fragment.slice(1)||'resumen',false);
+}
 $('paste').addEventListener('click',async()=>{try{const t=await navigator.clipboard.readText();accept(t)}catch(e){$('msg').textContent='Este navegador no deja leer el portapapeles. Pega a mano en el recuadro.'}});
 $('go').addEventListener('click',()=>accept($('raw').value));
 $('raw').addEventListener('paste',()=>setTimeout(()=>accept($('raw').value),60));
@@ -792,9 +821,8 @@ function demo(){const txt=[],D=i=>{const t=new Date();t.setDate(t.getDate()-i);r
  DB=ingest(txt.join('\n'),null);DB.demo=1;render(DB);go('resumen');$('stamp').textContent='Datos de ejemplo inventados, no son tuyos.'}
 $('demo').addEventListener('click',demo);$('demo2').addEventListener('click',demo);
 addEventListener('resize',()=>DB&&render(DB));
-try{const ib=localStorage.getItem('pulso_v2_inbox');if(ib){if(ib.includes('#')){if(meaningful(ib)&&(!DB||validBackup(DB))){const next=ingest(ib,load());if(save(next)){DB=next;localStorage.removeItem('pulso_v2_inbox')}else $('msg').textContent='No se pudo guardar la importación automática.'}}}}catch(e){}
-if(location.hash.startsWith('#d=')){let t='';try{t=decodeURIComponent(location.hash.slice(3))}catch(e){}history.replaceState(null,'',location.pathname);if(t.includes('#')){if(meaningful(t)&&(!DB||validBackup(DB))){const next=ingest(t,load());if(save(next))DB=next;else $('msg').textContent='No se pudo guardar la importación automática.'}}}
-render(DB);go(location.hash.slice(1)||'resumen',false);
+try{const ib=localStorage.getItem('pulso_v2_inbox');if(ib!=null){if(accept(ib))localStorage.removeItem('pulso_v2_inbox');else{$('raw').value=normalizeImport(ib);go('datos',false)}}}catch(e){}
+render(DB);if(cur!=='datos'||location.hash)handleLocation();
 }
 </script>
 </body></html>

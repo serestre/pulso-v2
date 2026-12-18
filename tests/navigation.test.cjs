@@ -13,11 +13,11 @@ const themes=['auto','light','dark'].map(themeChoice=>new El('',{themeChoice})),
 const views=Object.values(ids).filter(x=>x.id.startsWith('v-'));
 const dom={getElementById:id=>{assert(ids[id],'Missing ID '+id);return ids[id]},documentElement:new El(),querySelectorAll:s=>({'.view':views,'.tabs button':tabs,'[data-range]':ranges,'[data-theme-choice]':themes,'.card.tap':[]}[s]||[]),addEventListener:()=>{}};
 ids.trendMetric.value='hrv';ids.trendMetric.selectedOptions=[{textContent:'VFC (ms)'}];
-const data=new Map();
+const data=new Map(), events={};
 class FixedDate extends Date {constructor(...args){super(...(args.length?args:['2026-12-18T12:00:00']));} static now(){return +new Date('2026-12-18T12:00:00')}}
-const ctx=vm.createContext({Date:FixedDate,document:dom,console,localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)},location:{hash:'',pathname:'/pulso-v2/'},history:{length:1,pushState:()=>{},replaceState:()=>{}},addEventListener:()=>{},scrollTo:()=>{},setTimeout:()=>{},confirm:()=>true});
+const ctx=vm.createContext({Date:FixedDate,document:dom,console,localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)},location:{hash:'',pathname:'/pulso-v2/'},history:{length:1,pushState:()=>{},replaceState:()=>{ctx.location.hash=''}},addEventListener:(n,fn)=>{events[n]=fn},scrollTo:()=>{},setTimeout:()=>{},confirm:()=>true});
 const script=html.split('<script>')[1].split('</script>')[0];
-vm.runInContext(script.slice(0,script.lastIndexOf('}'))+'\nglobalThis.api={go,demo,accept,renderTrend,applyTheme,compute,validCycleDay,writeCycle,cycleGroup,cycleStats,sleepForDate,openCycle,writeWorkouts,validWorkout,mergeBackup,openWorkout,range:n=>{trendDays=n;renderTrend(DB)}};}',ctx);
+vm.runInContext(script.slice(0,script.lastIndexOf('}'))+'\nglobalThis.api={go,demo,accept,normalizeImport,handleLocation,renderTrend,applyTheme,compute,validCycleDay,writeCycle,cycleGroup,cycleStats,sleepForDate,openCycle,writeWorkouts,validWorkout,mergeBackup,openWorkout,range:n=>{trendDays=n;renderTrend(DB)}};}',ctx);
 const {api}=ctx;
 api.demo();assert.notEqual(ids.tRd.textContent,'—');assert.equal(ids.demoState.hidden,false);assert.equal(ids.dash.style.display,'block');
 for (const v of ['entreno','salud','tendencias','datos','resumen','coach','preparacion']){api.go(v);assert.equal(ids['v-'+v].on,true)}
@@ -52,3 +52,8 @@ api.go('calendario');assert.equal(ids['v-calendario'].on,true);
  api.accept('#VFC_V\n57\n#VFC_D\n18/12/2026');assert.equal(JSON.parse(data.get('pulso_v2')).cycle.length,7);
  console.log('PASS: cycle diary CRUD, confirmed starts, group comparison, minimum samples, sleep across midnight, backup and import preservation');
  console.log('PASS: DOM-level initialization, demo, navigation, trend filter, theme, exit demo, data import');
+
+const payload='#VFC_V\n60\n#VFC_D\n18/12/2026 at 7:00 AM\n#SPO2_V\n97%\n#SPO2_D\n18/12/2026';
+for(const hash of ['#d='+encodeURIComponent(payload),'#d='+encodeURIComponent(encodeURIComponent(payload)),'#d='+payload.replaceAll('\n','%0A')]){ctx.location.hash=hash;events.hashchange();assert.equal(JSON.parse(data.get('pulso_v2')).hrv['2026-12-18'],60);assert.equal(JSON.parse(data.get('pulso_v2')).spo['2026-12-18'],97);assert.equal(ctx.location.hash,'');}
+ctx.location.hash='#d=';events.popstate();assert(ids.msg.textContent.includes('sin datos'));assert(ids['v-datos'].on);assert.equal(JSON.parse(data.get('pulso_v2')).hrv['2026-12-18'],60);
+console.log('PASS: automatic imports on hash change, encoded twice, raw percent, empty URL diagnostics and preserved history');
